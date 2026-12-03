@@ -2,7 +2,7 @@
 // The app's files are served from the phone's cache, then refreshed in the
 // background, so a new version appears on the next launch after an update.
 // Bump VERSION only if you need to force everyone to drop the old cache.
-const VERSION = 'maille-v3';
+const VERSION = 'maille-v4';
 const CORE = [
   './',
   'index.html',
@@ -21,7 +21,7 @@ const CORE = [
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -41,7 +41,8 @@ self.addEventListener('fetch', e => {
 
   e.respondWith(caches.open(VERSION).then(async cache => {
     const cached = await cache.match(req, { ignoreSearch: sameOrigin });
-    const fresh = fetch(req).then(res => {
+    // Same-origin files: ask the server again instead of trusting the browser's HTTP cache, so an update shows up quickly.
+    const fresh = fetch(sameOrigin ? req.url : req, sameOrigin ? { cache: 'no-cache', credentials: 'same-origin' } : undefined).then(res => {
       if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone());
       return res;
     }).catch(() => null);
