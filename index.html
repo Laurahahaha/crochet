@@ -549,29 +549,48 @@ function Diagram({ lines, yarns, current, t }) {
 
 // ── Grille : suivi maille par maille, et mode édition pour dessiner son motif ──
 function Grid({ rows, W, H, d, dir, onDir, onPick, onSave, autoEdit, onAutoDone, yarns, t }) {
-  const [zoom, setZoom] = React.useState(true);
+  // Zoom : taille d'une case en pixels ; 0 = vue entière (la grille tient dans la largeur). Gardé d'une visite à l'autre.
+  const ZOOMS = [8, 12, 16, 20, 26, 34, 44, 56];
+  const [cellPx, setCellPx] = React.useState(() => { const v = parseInt(localStorage.getItem('maille-v4-gridzoom'), 10); return isNaN(v) ? 20 : v; });
+  const zoom = cellPx > 0;
+  const keepCenter = React.useRef(null);
   const [edit, setEdit] = React.useState(false);
   const [draft, setDraft] = React.useState(null);
-  const [paint, setPaint] = React.useState('#');
+  const [paint, setPaint] = React.useState(null); // couleur choisie pour peindre ; null = chaque appui fait défiler les couleurs
   const [dy, setDy] = React.useState(null); // fils pendant l'édition : [nom, teinte]
   const [size, setSize] = React.useState({ w: String(W), h: String(H) });
   const [pick, setPick] = React.useState(null);
+  const [sizing, setSizing] = React.useState(false); // mode édition : afficher les réglages de taille (+ / − autour de la grille)
   const box = React.useRef(null);
   React.useEffect(() => { if (autoEdit) { start(); onAutoDone && onAutoDone(); } }, []);
   const g = edit && draft ? draft : rows, GW = g[0].length, GH = g.length;
-  const L = 1.7, B = 1.3, VW = GW + 2 * L, VH = GH + B, CELL = 20;
+  const L = 1.7, B = 1.3, VW = GW + 2 * L, VH = GH + B, CELL = cellPx || 20;
+  // Change le zoom d'un cran en gardant le même endroit au centre de l'écran.
+  function zoomBy(dz) {
+    const el = box.current, fit = el ? el.clientWidth / VW : 0;
+    const cur = cellPx || fit;
+    let nz = dz > 0 ? ZOOMS.find(z => z > cur + .5) : [...ZOOMS].reverse().find(z => z < cur - .5);
+    if (dz < 0 && (nz == null || nz <= fit)) nz = 0; // plus petit que la vue entière : on passe à la vue entière
+    if (nz == null) return;
+    if (el) keepCenter.current = { x: (el.scrollLeft + el.clientWidth / 2) / (el.scrollWidth || 1), y: (el.scrollTop + el.clientHeight / 2) / (el.scrollHeight || 1) };
+    setCellPx(nz); try { localStorage.setItem('maille-v4-gridzoom', String(nz)); } catch (e) {}
+  }
+  React.useLayoutEffect(() => {
+    const el = box.current, k = keepCenter.current; keepCenter.current = null; if (!el || !k) return;
+    el.scrollLeft = k.x * el.scrollWidth - el.clientWidth / 2; el.scrollTop = k.y * el.scrollHeight - el.clientHeight / 2;
+  }, [cellPx]);
   const follow = !edit && d != null, next = follow && d < GW * GH ? gridCell(d, GW, dir) : null;
   React.useEffect(() => { // garde la prochaine maille à l'écran
     const el = box.current; if (!el || !next || !zoom) return;
     const cx = (L + GW - next.s + .5) * CELL, cy = (GH - next.r + .5) * CELL;
     if (cx < el.scrollLeft + 30 || cx > el.scrollLeft + el.clientWidth - 30) el.scrollLeft = cx - el.clientWidth / 2;
     if (cy < el.scrollTop + 30 || cy > el.scrollTop + el.clientHeight - 30) el.scrollTop = cy - el.clientHeight / 2;
-  }, [d, dir, zoom, edit]);
+  }, [d, dir, cellPx, edit]);
   function start() {
     // Au moins deux fils (fond et motif), et un fil pour chaque couleur déjà utilisée dans la grille.
     const used = Math.max(1, ...[...rows.join('')].map(c => GRID_CH.indexOf(c)));
     const ys = Array.from({ length: Math.max(2, (yarns || []).length, used + 1) }, (_, i) => { const y = gridYarn(GRID_CH[i], yarns); return [y.name, y.hex]; });
-    setDy(ys); setDraft(rows.slice()); setSize({ w: String(W), h: String(H) }); setPick(null); setEdit(true);
+    setDy(ys); setDraft(rows.slice()); setSize({ w: String(W), h: String(H) }); setPick(null); setSizing(false); setPaint(null); setEdit(true);
   }
   const yarnsNow = edit && dy ? dy : yarns;
   // Le coin rang 1 / maille 1 (en bas à droite) reste en place : on ajoute ou retire à gauche et en haut.
@@ -581,6 +600,22 @@ function Grid({ rows, W, H, d, dir, onDir, onPick, onSave, autoEdit, onAutoDone,
     return h > r.length ? [...Array(h - r.length).fill('.'.repeat(w)), ...r] : r.slice(r.length - h);
   }
   function resize(w, h) { const next = resized(draft, w, h); setDraft(next); setSize({ w: String(next[0].length), h: String(next.length) }); }
+  // Boutons autour de la grille : « + » ajoute un rang (haut/bas) ou une colonne (gauche/droite) de fond de ce côté, « − » retire celui du bord.
+  function grow(side, add = true) {
+    const cur = resized(draft, size.w, size.h), w = cur[0].length, h = cur.length, vert = side === 'top' || side === 'bottom';
+    if (add ? (vert ? h >= 300 : w >= 200) : (vert ? h <= 1 : w <= 1)) return;
+    const next = add ? (side === 'top' ? ['.'.repeat(w), ...cur] : side === 'bottom' ? [...cur, '.'.repeat(w)] : cur.map(l => side === 'left' ? '.' + l : l + '.'))
+      : (side === 'top' ? cur.slice(1) : side === 'bottom' ? cur.slice(0, -1) : cur.map(l => side === 'left' ? l.slice(1) : l.slice(0, -1)));
+    setDraft(next); setSize({ w: String(next[0].length), h: String(next.length) });
+    // garde le nouveau bord visible
+    requestAnimationFrame(() => { const el = box.current; if (!el) return;
+      if (side === 'top') el.scrollTop = 0; if (side === 'bottom') el.scrollTop = el.scrollHeight;
+      if (side === 'left') el.scrollLeft = 0; if (side === 'right') el.scrollLeft = el.scrollWidth; });
+  }
+  const arrow = (side, label, ch) => { const vert = side === 'top' || side === 'bottom', what = vert ? 'un rang' : 'une colonne';
+    const b = (add, txt) => <button onClick={() => grow(side, add)} aria-label={`${add ? 'Ajouter' : 'Retirer'} ${what} ${label}`} title={`${add ? 'Ajouter' : 'Retirer'} ${what} ${label}`}
+      style={s(`flex:1;border:0;border-radius:10px;background:${add ? t.chip : 'transparent'};box-shadow:inset 0 0 0 1.5px ${t.chip};color:${t.ink};font:700 22px/1 'DM Sans';cursor:pointer;${vert ? 'height:32px' : 'width:32px'}`)}>{txt}</button>;
+    return <div style={s(`display:flex;gap:6px;${vert ? 'width:100%' : 'flex-direction:column;align-self:stretch'}`)}>{b(true, '+')}{b(false, '−')}</div>; };
   function cellAt(e) {
     const b = e.currentTarget.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * VW - L, y = (e.clientY - b.top) / b.height * VH;
     const col = Math.floor(x), row = Math.floor(y); if (col < 0 || col >= GW || row < 0 || row >= GH) return null;
@@ -588,10 +623,12 @@ function Grid({ rows, W, H, d, dir, onDir, onPick, onSave, autoEdit, onAutoDone,
   }
   function onClick(e) {
     const c = cellAt(e); if (!c) return;
-    // Toucher une case : elle passe à la couleur suivante de la palette (fond → motif → couleur 3 → … → fond).
+    // Toucher une case : avec une couleur choisie, la case prend cette couleur ;
+    // sans couleur choisie, elle passe à la suivante de la palette (fond → motif → couleur 3 → … → fond).
     if (edit) {
       const n = Math.max(2, (dy || []).length);
-      setDraft(cur => cur.map((l, i) => i === c.row ? l.slice(0, c.col) + GRID_CH[(Math.max(0, GRID_CH.indexOf(l[c.col])) + 1) % n] + l.slice(c.col + 1) : l));
+      const to = ch => paint != null ? paint : GRID_CH[(Math.max(0, GRID_CH.indexOf(ch)) + 1) % n];
+      setDraft(cur => cur.map((l, i) => i === c.row ? l.slice(0, c.col) + to(l[c.col]) + l.slice(c.col + 1) : l));
       return;
     }
     if (onPick) setPick({ ...c, k: gridK(c.r, c.s, GW, dir) });
@@ -630,18 +667,20 @@ function Grid({ rows, W, H, d, dir, onDir, onPick, onSave, autoEdit, onAutoDone,
       {edit && (<>
         <div style={s(`font:700 15px 'DM Sans'`)}>Modifier le motif</div>
         <div role="group" aria-label="Couleurs du motif" style={s('display:flex;flex-wrap:wrap;gap:6px')}>
-          {palette.map(p => <button key={p.ch} onClick={() => setPaint(p.ch)} aria-pressed={paint === p.ch} style={s(`display:flex;align-items:center;gap:6px;height:36px;padding:0 12px 0 6px;border-radius:18px;border:2px solid ${paint === p.ch ? t.ink : t.chip};background:${t.chip};color:${t.ink};font:600 13px 'DM Sans';cursor:pointer`)}><span style={s(`width:22px;height:22px;border-radius:6px;background:${p.hex};box-shadow:0 0 0 1px #8a8396`)}></span>{p.name}</button>)}
+          {palette.map(p => <button key={p.ch} onClick={() => setPaint(paint === p.ch ? null : p.ch)} aria-pressed={paint === p.ch} style={s(`display:flex;align-items:center;gap:6px;height:36px;padding:0 12px 0 6px;border-radius:18px;border:2px solid ${paint === p.ch ? t.ink : t.chip};background:${t.chip};color:${t.ink};font:600 13px 'DM Sans';cursor:pointer`)}><span style={s(`width:22px;height:22px;border-radius:6px;background:${p.hex};box-shadow:0 0 0 1px #8a8396`)}></span>{p.name}</button>)}
           <button onClick={addColor} style={s(`height:36px;padding:0 12px;border-radius:18px;border:2px dashed ${t.muted};background:transparent;color:${t.ink};font:600 13px 'DM Sans';cursor:pointer`)}>+ Couleur</button>
         </div>
-        {dy && dy[selI] && (
+        {paint != null && dy && dy[selI] && (
           <div style={s('display:flex;gap:8px;align-items:center')}>
             <input type="color" value={gridYarn(GRID_CH[selI], dy).hex} onChange={e => setYarn(selI, 1, e.target.value)} aria-label="Teinte de la couleur choisie" style={s('flex:none;width:40px;height:36px;border:0;border-radius:10px;padding:0;background:transparent;cursor:pointer')} />
             <input value={dy[selI][0]} onChange={e => setYarn(selI, 0, e.target.value)} aria-label="Nom de la couleur choisie" placeholder="Nom du fil" style={s(`flex:1;min-width:0;height:36px;border:0;border-radius:10px;padding:0 10px;background:${t.chip};color:${t.ink};font-size:14px;outline:none`)} />
           </div>
         )}
-        <div style={s('display:flex;gap:8px;align-items:center;flex-wrap:wrap')}>
-          {[['Largeur', 'w'], ['Hauteur', 'h']].map(([lab, k]) => <label key={k} style={s(`display:flex;align-items:center;gap:6px;font:600 13px 'DM Sans';color:${t.muted}`)}>{lab}
-            <input type="number" min="1" value={size[k]} onChange={e => setSize({ ...size, [k]: e.target.value })} onBlur={() => resize(size.w, size.h)} onKeyDown={e => { if (e.key === 'Enter') resize(size.w, size.h); }} style={s(`width:64px;height:34px;border:0;border-radius:10px;padding:0 8px;background:${t.chip};color:${t.ink};font-size:14px;outline:none`)} /></label>)}
+        <div style={s('display:flex;gap:6px;align-items:center;flex-wrap:wrap')}>
+          <button onClick={() => setSizing(!sizing)} aria-pressed={sizing} style={btn(sizing)}>✎ Taille</button>
+          {!sizing && <span style={s(`font:600 13px 'DM Sans';color:${t.muted}`)}>{GW} × {GH} mailles</span>}
+          {sizing && [['Largeur', 'w'], ['Hauteur', 'h']].map(([lab, k]) => <label key={k} style={s(`display:flex;align-items:center;gap:6px;font:600 13px 'DM Sans';color:${t.muted}`)}>{lab}
+            <input type="number" min="1" value={size[k]} onChange={e => setSize({ ...size, [k]: e.target.value })} onBlur={() => resize(size.w, size.h)} onKeyDown={e => { if (e.key === 'Enter') resize(size.w, size.h); }} style={s(`width:50px;height:34px;border:0;border-radius:10px;padding:0 6px;background:${t.chip};color:${t.ink};font-size:14px;outline:none`)} /></label>)}
         </div>
       </>)}
       {!edit && d != null && onDir && (
@@ -665,14 +704,25 @@ function Grid({ rows, W, H, d, dir, onDir, onPick, onSave, autoEdit, onAutoDone,
           <button onClick={() => setPick(null)} style={btn(false)}>Non</button>
         </div>
       )}
-      <div ref={box} style={s(`overflow:auto;max-height:62vh;border-radius:12px;background:#fdfbfc`)}>
+      {edit && sizing && arrow('top', 'en haut', '↑')}
+      <div style={s('display:flex;gap:6px;min-width:0')}>
+      {edit && sizing && arrow('left', 'à gauche', '←')}
+      {/* Le cadre garde la taille de la vue entière : en zoomant, seul le contenu grandit (on fait défiler dedans). */}
+      <div ref={box} style={s(`flex:1;min-width:0;overflow:auto;max-height:62vh;aspect-ratio:${VW} / ${VH};border-radius:12px;background:#fdfbfc`)}>
         <svg viewBox={`0 0 ${VW} ${VH}`} onClick={onClick} role="img" aria-label={`Grille de ${GW} mailles sur ${GH} rangs`} style={s(`display:block;width:${zoom ? VW * CELL + 'px' : '100%'};max-width:none;cursor:pointer;font-family:sans-serif;user-select:none;-webkit-user-select:none`)}>
           {cells}{lines}{labs}
           {next && <rect x={L + GW - next.s - .08} y={GH - next.r - .08} width="1.16" height="1.16" fill="none" stroke="#c41230" strokeWidth=".2" />}
         </svg>
       </div>
+      {edit && sizing && arrow('right', 'à droite', '→')}
+      </div>
+      {edit && sizing && arrow('bottom', 'en bas', '↓')}
       <div style={s('display:flex;gap:8px;flex-wrap:wrap')}>
-        <button onClick={() => setZoom(!zoom)} style={btn(false)}>{zoom ? 'Vue entière' : 'Zoom'}</button>
+        <div role="group" aria-label="Zoom" style={s('display:flex;gap:4px')}>
+          <button onClick={() => zoomBy(-1)} disabled={!zoom} aria-label="Dézoomer" title="Dézoomer" style={{ ...btn(false), width: 40, padding: 0, fontSize: 20, opacity: zoom ? 1 : .4 }}>−</button>
+          <button onClick={() => zoomBy(1)} disabled={cellPx >= ZOOMS[ZOOMS.length - 1]} aria-label="Zoomer" title="Zoomer" style={{ ...btn(false), width: 40, padding: 0, fontSize: 20, opacity: cellPx >= ZOOMS[ZOOMS.length - 1] ? .4 : 1 }}>+</button>
+        </div>
+        {zoom && <button onClick={() => { keepCenter.current = null; setCellPx(0); try { localStorage.setItem('maille-v4-gridzoom', '0'); } catch (e) {} }} style={btn(false)}>Vue entière</button>}
         {!edit && <button onClick={start} style={btn(false)}>✎ Modifier le motif</button>}
         {edit && <button onClick={() => { setEdit(false); setDraft(null); setDy(null); }} style={btn(false)}>Annuler</button>}
         {edit && <button onClick={() => { const fin = resized(draft, size.w, size.h), ys = dy.map(([n, h], i) => [n.trim() || gridYarn(GRID_CH[i], null).name, h]); setEdit(false); setDraft(null); setDy(null); onSave(fin, ys); }} style={btn(true)}>Enregistrer</button>}
