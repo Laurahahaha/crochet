@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#fbf8fa">
 <title>Maille</title>
+<meta name="claude:search" content="Maille est une appli de crochet pour suivre ses patrons rang par rang. On y range des patrons, on compte ses mailles et on dessine des grilles de couleurs, y compris à partir d'un mot écrit en police pixel. Interface douce et arrondie, pensée pour le téléphone.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icons/favicon.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -707,8 +708,7 @@ function Grid({ rows, W, H, d, dir, onDir, onPick, onSave, autoEdit, onAutoDone,
       {edit && sizing && arrow('top', 'en haut', '↑')}
       <div style={s('display:flex;gap:6px;min-width:0')}>
       {edit && sizing && arrow('left', 'à gauche', '←')}
-      {/* Le cadre garde la taille de la vue entière : en zoomant, seul le contenu grandit (on fait défiler dedans). */}
-      <div ref={box} style={s(`flex:1;min-width:0;overflow:auto;max-height:62vh;aspect-ratio:${VW} / ${VH};border-radius:12px;background:#fdfbfc`)}>
+      <div ref={box} style={s(`flex:1;min-width:0;overflow:auto;max-height:62vh;border-radius:12px;background:#fdfbfc`)}>
         <svg viewBox={`0 0 ${VW} ${VH}`} onClick={onClick} role="img" aria-label={`Grille de ${GW} mailles sur ${GH} rangs`} style={s(`display:block;width:${zoom ? VW * CELL + 'px' : '100%'};max-width:none;cursor:pointer;font-family:sans-serif;user-select:none;-webkit-user-select:none`)}>
           {cells}{lines}{labs}
           {next && <rect x={L + GW - next.s - .08} y={GH - next.r - .08} width="1.16" height="1.16" fill="none" stroke="#c41230" strokeWidth=".2" />}
