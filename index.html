@@ -1175,9 +1175,11 @@ class App extends React.Component {
       const setE = o2 => this.setState(st => ({ edit: { ...st.edit, ...o2 } }));
       const f = k => e => setE({ [k]: e.target.value });
       const ep = parse(E.raw, 'fr'), epRows = ep.filter(r => r.type === 'row').length, epParts = Math.max(1, ep.filter(r => r.type === 'section').length);
-      const ok = E.name.trim() && epRows;
+      // Une grille (lignes « % ») compte aussi : un pattern peut n'être qu'une grille.
+      const epGrid = ep.filter(r => r.type === 'grid').length;
+      const ok = E.name.trim() && (epRows || epGrid);
       ed = { ...E, kit: E.kit || '', page: E.page || '', onKit: f('kit'), onPage: f('page'), onName: f('name'), onDesigner: f('designer'), onHook: f('hook'), onSize: f('size'), onRaw: f('raw'),
-        summary: `${epParts} pièce${epParts > 1 ? 's' : ''} · ${epRows} lignes de tours`,
+        summary: `${epParts} pièce${epParts > 1 ? 's' : ''} · ` + ([epRows && `${epRows} lignes de tours`, epGrid && `${epGrid} rangs de grille`].filter(Boolean).join(' · ') || '0 ligne de tours'),
         cats: [...cats.map(c => ({ label: c, bg: E.category === c ? tint(CATS[c] ?? hueOf(c)) : 'transparent', border: E.category === c ? strong(CATS[c] ?? hueOf(c)) : t.chip, onClick: () => setE({ category: c }) })), { label: '+ Nouvelle', bg: 'transparent', border: t.chip, onClick: () => this.addCategory(c => setE({ category: c })) }],
         diffs: [1, 2, 3].map(n => ({ label: DIFF[n], bg: E.diff === n ? t.ink : t.chip, color: E.diff === n ? t.bg : t.ink, onClick: () => setE({ diff: n }) })),
         yarns: E.yarns.map(([name, hex], i) => ({ name, hex,
